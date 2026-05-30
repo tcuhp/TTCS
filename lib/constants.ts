@@ -101,7 +101,7 @@ export const systemStats = [
 export const roadmapItems = [
   { label: 'Unity WebGL prototype', status: 'done' as const },
   { label: 'Web frontend (Next.js)', status: 'done' as const },
-  { label: 'Unity AR integration', status: 'in-progress' as const },
+  { label: 'Unity AR integration', status: 'done' as const },
   { label: 'Native mobile app', status: 'planned' as const },
   { label: 'Garment catalog API', status: 'planned' as const },
 ];
