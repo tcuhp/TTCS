@@ -14,16 +14,7 @@ public class ARClothingBase : ARBaseScript
     protected bool initialRotCached = false;
     protected bool dumpedBones = false;
 
-    protected Transform FindInSceneBase(string targetName)
-    {
-        var scene = gameObject.scene;
-        foreach (GameObject root in scene.GetRootGameObjects())
-        {
-            Transform result = FindBoneRecursiveBase(root.transform, targetName);
-            if (result != null) return result;
-        }
-        return null;
-    }
+    // Removed FindInSceneBase to prevent bone stealing
 
     protected Transform FindBoneRecursiveBase(Transform parent, string targetName)
     {

@@ -103,7 +103,7 @@ export const roadmapItems = [
   { label: 'Web frontend (Next.js)', status: 'done' as const },
   { label: 'Unity AR integration', status: 'done' as const },
   { label: 'Native mobile app', status: 'planned' as const },
-  { label: 'Garment catalog API', status: 'planned' as const },
+  { label: 'Garment catalog API', status: 'in-progress' as const },
 ];
 
 export const navigationItems: NavigationItem[] = [

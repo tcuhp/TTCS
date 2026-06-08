@@ -60,23 +60,62 @@ export default function MediaPipeBridge({
     }
   }, []);
 
-  // Start camera
+  // Start camera with progressive constraint fallback
   const startCamera = useCallback(async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: 1280, height: 720 },
-        audio: false,
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+    // Try progressively looser constraints
+    const constraintOptions: MediaStreamConstraints[] = [
+      { video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+      { video: { facingMode: 'user' }, audio: false },
+      { video: true, audio: false },
+    ];
+
+    for (let i = 0; i < constraintOptions.length; i++) {
+      const constraints = constraintOptions[i];
+      // Each constraint level gets up to 2 retries (for transient locks)
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          console.log(`[Camera] Trying constraints #${i + 1}, attempt ${attempt}...`);
+          const stream = await navigator.mediaDevices.getUserMedia(constraints);
+          streamRef.current = stream;
+          if (videoRef.current) {
+            videoRef.current.srcObject = stream;
+            await videoRef.current.play();
+          }
+          const track = stream.getVideoTracks()[0];
+          const settings = track?.getSettings();
+          console.log(`[Camera] ✅ Started: ${settings?.width}x${settings?.height} (${track?.label})`);
+          setErrorMsg('');
+          return; // success
+        } catch (err: unknown) {
+          console.error(`[Camera] Constraint #${i + 1}, attempt ${attempt} failed:`, err);
+          const errorName = err instanceof Error ? err.name : '';
+
+          if (errorName === 'NotAllowedError') {
+            setErrorMsg('Camera permission denied. Please allow camera access in your browser settings.');
+            setStatus('error');
+            return;
+          }
+
+          if (errorName === 'NotFoundError') {
+            setErrorMsg('No camera found. Please connect a camera and try again.');
+            setStatus('error');
+            return;
+          }
+
+          // Wait before retry — camera may be releasing from another app
+          if (attempt < 2) {
+            await new Promise(r => setTimeout(r, 2000));
+          }
+        }
       }
-    } catch (err) {
-      console.error('Camera access failed:', err);
-      setErrorMsg('Camera access denied. Please grant camera permission.');
-      setStatus('error');
     }
+
+    // All attempts exhausted
+    setErrorMsg(
+      'Could not access camera after multiple attempts. ' +
+      'Please close other apps using the camera (Unity Editor, Zoom, etc.), check your browser permissions, and try again.'
+    );
+    setStatus('error');
   }, []);
 
   // Stop camera

@@ -13,6 +13,8 @@ interface MediaPipeLandmark {
 
 export interface UnityARPlayerHandle {
   sendLandmarks: (landmarks: MediaPipeLandmark[]) => void;
+  switchGarment: (itemId: string) => void;
+  hideAllGarments: () => void;
   isLoaded: boolean;
 }
 
@@ -29,12 +31,15 @@ const UnityARPlayer = forwardRef<UnityARPlayerHandle, UnityARPlayerProps>(
       sendMessage,
       isLoaded,
       loadingProgression,
-      error,
     } = useUnityContext({
       loaderUrl: unityBuildConfig.loaderUrl,
       dataUrl: unityBuildConfig.dataUrl,
       frameworkUrl: unityBuildConfig.frameworkUrl,
       codeUrl: unityBuildConfig.codeUrl,
+      webglContextAttributes: {
+        alpha: true,
+        preserveDrawingBuffer: true,
+      },
     });
 
     // Notify parent when loaded
@@ -43,13 +48,6 @@ const UnityARPlayer = forwardRef<UnityARPlayerHandle, UnityARPlayerProps>(
         onLoaded();
       }
     }, [isLoaded, onLoaded]);
-
-    // Notify parent on error
-    useEffect(() => {
-      if (error && onError) {
-        onError(error.message || 'Unity WebGL failed to load');
-      }
-    }, [error, onError]);
 
     // Send landmarks to Unity's WebBridge.cs
     const sendLandmarks = useCallback(
@@ -61,19 +59,34 @@ const UnityARPlayer = forwardRef<UnityARPlayerHandle, UnityARPlayerProps>(
       [isLoaded, sendMessage]
     );
 
+    // Switch garment in Unity's EquipmentManager.cs
+    const switchGarment = useCallback(
+      (itemId: string) => {
+        if (!isLoaded) return;
+        sendMessage('EquipmentManager', 'EquipItemFromWeb', itemId);
+      },
+      [isLoaded, sendMessage]
+    );
+
+    // Hide all garments
+    const hideAllGarments = useCallback(() => {
+      if (!isLoaded) return;
+      sendMessage('EquipmentManager', 'ClearAll');
+    }, [isLoaded, sendMessage]);
+
     // Expose handle to parent
-    useImperativeHandle(ref, () => ({ sendLandmarks, isLoaded }), [
-      sendLandmarks,
-      isLoaded,
-    ]);
+    useImperativeHandle(
+      ref,
+      () => ({ sendLandmarks, switchGarment, hideAllGarments, isLoaded }),
+      [sendLandmarks, switchGarment, hideAllGarments, isLoaded]
+    );
 
     return (
       <div className={`relative w-full h-full ${className || ''}`}>
         {/* Loading overlay */}
-        {!isLoaded && !error && (
+        {!isLoaded && (
           <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/70 backdrop-blur-md">
             <div className="space-y-6 text-center">
-              {/* Animated Unity logo */}
               <div className="relative w-20 h-20 mx-auto">
                 <div className="absolute inset-0 rounded-2xl bg-gradient-to-br from-violet-500 to-blue-600 animate-pulse" />
                 <div className="absolute inset-1 rounded-xl bg-black/80 flex items-center justify-center">
@@ -86,31 +99,12 @@ const UnityARPlayer = forwardRef<UnityARPlayerHandle, UnityARPlayerProps>(
                   {Math.round(loadingProgression * 100)}% complete
                 </p>
               </div>
-              {/* Progress bar */}
               <div className="w-48 h-1.5 bg-white/10 rounded-full overflow-hidden mx-auto">
                 <div
                   className="h-full bg-gradient-to-r from-violet-500 to-blue-500 rounded-full transition-all duration-300 ease-out"
                   style={{ width: `${loadingProgression * 100}%` }}
                 />
               </div>
-            </div>
-          </div>
-        )}
-
-        {/* Error overlay */}
-        {error && (
-          <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 backdrop-blur-md">
-            <div className="text-center space-y-4 max-w-sm px-6">
-              <div className="w-16 h-16 rounded-full bg-red-500/20 flex items-center justify-center mx-auto">
-                <span className="text-3xl">❌</span>
-              </div>
-              <h3 className="text-white font-bold text-lg">Unity Load Error</h3>
-              <p className="text-white/60 text-sm">
-                {error.message || 'Failed to load Unity WebGL build. Make sure all build files are present in /public/unity-build/Build/'}
-              </p>
-              <p className="text-white/40 text-xs">
-                Required: .loader.js, .data, .framework.js, .wasm
-              </p>
             </div>
           </div>
         )}
@@ -126,6 +120,7 @@ const UnityARPlayer = forwardRef<UnityARPlayerHandle, UnityARPlayerProps>(
             background: 'transparent',
           }}
           tabIndex={-1}
+          devicePixelRatio={window.devicePixelRatio}
         />
       </div>
     );

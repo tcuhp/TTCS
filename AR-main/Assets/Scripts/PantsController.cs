@@ -71,8 +71,8 @@ public class PantsController : ARClothingBase
     {
         if (armatureRoot == null)
         {
-            Transform hips = FindInSceneBase(boneNamePrefix + "Hips");
-            if (hips != null) { armatureRoot = hips; while (armatureRoot.parent != null) armatureRoot = armatureRoot.parent; }
+            Transform hips = FindBoneRecursiveBase(transform, boneNamePrefix + "Hips");
+            if (hips != null) { armatureRoot = hips; while (armatureRoot.parent != null && armatureRoot.parent != transform) armatureRoot = armatureRoot.parent; }
         }
 
         Transform searchRoot = armatureRoot != null ? armatureRoot : transform;

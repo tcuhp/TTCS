@@ -93,8 +93,8 @@ public class ARBodyTracker : MonoBehaviour
     {
         if (armatureRoot == null)
         {
-            Transform hips = FindInScene(boneNamePrefix + "Hips");
-            if (hips != null) { armatureRoot = hips; while (armatureRoot.parent != null) armatureRoot = armatureRoot.parent; }
+            Transform hips = FindBoneRecursive(transform, boneNamePrefix + "Hips");
+            if (hips != null) { armatureRoot = hips; while (armatureRoot.parent != null && armatureRoot.parent != transform) armatureRoot = armatureRoot.parent; }
         }
 
         Transform searchRoot = armatureRoot != null ? armatureRoot : transform;

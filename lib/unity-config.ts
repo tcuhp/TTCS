@@ -1,20 +1,17 @@
 import type { UnityBuildConfig } from './types';
 
-const BUILD_DIR = '/unity-build/Build';
-const BUILD_NAME = 'unity-build';
+const BUILD_DIR = '/unity/Build';
+const BUILD_NAME = 'unity';
 
 /**
- * Unity WebGL build configuration.
- * Adjust the file extensions if your build uses compression:
- *   - Brotli:  .br  (e.g. unity-build.data.br)
- *   - Gzip:    .gz  (e.g. unity-build.data.gz)
- *   - None:    no extension
+ * Unity WebGL build configuration (AR-main-V2).
+ * Uses .unityweb compressed format.
  */
 export const unityBuildConfig: UnityBuildConfig = {
   loaderUrl: `${BUILD_DIR}/${BUILD_NAME}.loader.js`,
-  dataUrl: `${BUILD_DIR}/${BUILD_NAME}.data`,
-  frameworkUrl: `${BUILD_DIR}/${BUILD_NAME}.framework.js`,
-  codeUrl: `${BUILD_DIR}/${BUILD_NAME}.wasm`,
+  dataUrl: `${BUILD_DIR}/${BUILD_NAME}.data.unityweb`,
+  frameworkUrl: `${BUILD_DIR}/${BUILD_NAME}.framework.js.unityweb`,
+  codeUrl: `${BUILD_DIR}/${BUILD_NAME}.wasm.unityweb`,
 };
 
 /**

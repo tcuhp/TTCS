@@ -28,6 +28,28 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      // Unity .unityweb files are gzip-compressed
+      {
+        source: '/unity/Build/:path*.data.unityweb',
+        headers: [
+          { key: 'Content-Encoding', value: 'gzip' },
+          { key: 'Content-Type', value: 'application/octet-stream' },
+        ],
+      },
+      {
+        source: '/unity/Build/:path*.wasm.unityweb',
+        headers: [
+          { key: 'Content-Encoding', value: 'gzip' },
+          { key: 'Content-Type', value: 'application/wasm' },
+        ],
+      },
+      {
+        source: '/unity/Build/:path*.framework.js.unityweb',
+        headers: [
+          { key: 'Content-Encoding', value: 'gzip' },
+          { key: 'Content-Type', value: 'application/javascript' },
+        ],
+      },
     ];
   },
 };

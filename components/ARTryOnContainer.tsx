@@ -3,6 +3,7 @@
 import { useRef, useState, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import MediaPipeBridge from './MediaPipeBridge';
+import GarmentSelector from './GarmentSelector';
 import {
   Camera,
   CameraOff,
@@ -10,8 +11,9 @@ import {
   BugOff,
   Maximize2,
   Minimize2,
-  RotateCcw,
   Sparkles,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 
 // Dynamic import to avoid SSR issues with Unity WebGL
@@ -27,16 +29,22 @@ interface MediaPipeLandmark {
 }
 
 export default function ARTryOnContainer() {
-  const unityRef = useRef<{ sendLandmarks: (lm: MediaPipeLandmark[]) => void; isLoaded: boolean } | null>(null);
+  const unityRef = useRef<{
+    sendLandmarks: (lm: MediaPipeLandmark[]) => void;
+    switchGarment: (itemId: string) => void;
+    hideAllGarments: () => void;
+    isLoaded: boolean;
+  } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const [cameraActive, setCameraActive] = useState(false);
-  const [showDebug, setShowDebug] = useState(true);
+  const [showDebug, setShowDebug] = useState(false);
   const [unityLoaded, setUnityLoaded] = useState(false);
   const [unityError, setUnityError] = useState('');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [fps, setFps] = useState(0);
   const [showUnity, setShowUnity] = useState(true);
+  const [selectedGarment, setSelectedGarment] = useState<string | null>(null);
 
   // FPS tracking
   const frameCountRef = useRef(0);
@@ -55,6 +63,15 @@ export default function ARTryOnContainer() {
       setFps(frameCountRef.current);
       frameCountRef.current = 0;
       lastFpsTimeRef.current = now;
+    }
+  }, []);
+
+  // Handle garment selection
+  const handleGarmentSelect = useCallback((id: string) => {
+    setSelectedGarment(id);
+    setShowUnity(true);
+    if (unityRef.current?.isLoaded) {
+      unityRef.current.switchGarment(id);
     }
   }, []);
 
@@ -85,8 +102,8 @@ export default function ARTryOnContainer() {
         className="relative w-full overflow-hidden rounded-2xl border-2 border-border bg-black"
         style={{ aspectRatio: '16 / 10', minHeight: 400 }}
       >
-        {/* Camera feed layer — visible when camera is active */}
-        <div className="absolute inset-0 z-5">
+        {/* Camera feed layer */}
+        <div className="absolute inset-0" style={{ zIndex: 5 }}>
           <MediaPipeBridge
             onLandmarks={handleLandmarks}
             isActive={cameraActive}
@@ -94,7 +111,7 @@ export default function ARTryOnContainer() {
           />
         </div>
 
-        {/* Unity 3D layer — hidden when camera active (opaque skybox covers camera) */}
+        {/* Unity 3D layer */}
         <div
           className="absolute inset-0 pointer-events-none"
           style={{
@@ -124,7 +141,7 @@ export default function ARTryOnContainer() {
                 <h3 className="text-xl font-bold text-white">AR Virtual Try-On</h3>
                 <p className="text-sm text-white/50">
                   {unityLoaded
-                    ? 'Unity engine ready. Turn on your camera to start the AR experience.'
+                    ? 'Unity engine ready. Start camera and choose a garment to try on!'
                     : 'Unity engine is loading in the background...'}
                 </p>
               </div>
@@ -145,18 +162,15 @@ export default function ARTryOnContainer() {
         {/* Top-left: Status indicators */}
         {cameraActive && (
           <div className="absolute top-3 left-3 z-30 flex items-center gap-2">
-            {/* Live indicator */}
             <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/10">
               <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
               <span className="text-[10px] font-medium text-white/80 uppercase tracking-wider">Live</span>
             </div>
-            {/* FPS counter */}
             {showDebug && (
               <div className="px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/10">
                 <span className="text-[10px] font-mono text-green-400">{fps} FPS</span>
               </div>
             )}
-            {/* Unity status */}
             <div className={`px-2.5 py-1 rounded-full backdrop-blur-md border border-white/10 ${
               unityLoaded ? 'bg-green-500/20' : 'bg-yellow-500/20'
             }`}>
@@ -166,12 +180,25 @@ export default function ARTryOnContainer() {
                 Unity {unityLoaded ? '●' : '○'}
               </span>
             </div>
+            {selectedGarment !== null && (
+              <div className="px-2.5 py-1 rounded-full bg-violet-500/20 backdrop-blur-md border border-violet-500/30">
+                <span className="text-[10px] font-medium text-violet-300">
+                  {selectedGarment}
+                </span>
+              </div>
+            )}
           </div>
         )}
 
         {/* Top-right: Controls */}
         {cameraActive && (
           <div className="absolute top-3 right-3 z-30 flex items-center gap-1.5">
+            <ControlButton
+              icon={showUnity ? Eye : EyeOff}
+              label={showUnity ? 'Hide 3D Layer' : 'Show 3D Layer'}
+              active={showUnity}
+              onClick={() => setShowUnity(!showUnity)}
+            />
             <ControlButton
               icon={showDebug ? BugOff : Bug}
               label={showDebug ? 'Hide Skeleton' : 'Show Skeleton'}
@@ -188,9 +215,20 @@ export default function ARTryOnContainer() {
               label="Stop Camera"
               onClick={() => {
                 setCameraActive(false);
+                setShowUnity(true);
                 setFps(0);
               }}
               variant="danger"
+            />
+          </div>
+        )}
+
+        {/* Bottom: Garment selector (inside viewport when camera active) */}
+        {cameraActive && unityLoaded && (
+          <div className="absolute bottom-0 left-0 right-0 z-30 p-3 bg-gradient-to-t from-black/80 via-black/40 to-transparent">
+            <GarmentSelector
+              selectedId={selectedGarment}
+              onSelect={handleGarmentSelect}
             />
           </div>
         )}
@@ -205,8 +243,8 @@ export default function ARTryOnContainer() {
         />
         <InfoCard
           icon="👕"
-          title="3D Clothing"
-          description="Unity renders 3D garments that follow your body movements."
+          title="Virtual Try-On"
+          description="Choose from 5 outfits and see them on yourself in real-time AR."
         />
         <InfoCard
           icon="🔒"
