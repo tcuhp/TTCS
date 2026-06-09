@@ -1,7 +1,13 @@
 'use client';
 
 import { Unity, useUnityContext } from 'react-unity-webgl';
-import { useCallback, useEffect, forwardRef, useImperativeHandle } from 'react';
+import {
+  useCallback,
+  useEffect,
+  forwardRef,
+  useImperativeHandle,
+  useState,
+} from 'react';
 import { unityBuildConfig, UNITY_WEBBRIDGE_OBJECT } from '@/lib/unity-config';
 
 interface MediaPipeLandmark {
@@ -9,6 +15,9 @@ interface MediaPipeLandmark {
   y: number;
   z: number;
   visibility: number;
+  wx: number;
+  wy: number;
+  wz: number;
 }
 
 export interface UnityARPlayerHandle {
@@ -26,6 +35,12 @@ interface UnityARPlayerProps {
 
 const UnityARPlayer = forwardRef<UnityARPlayerHandle, UnityARPlayerProps>(
   function UnityARPlayer({ onLoaded, onError, className }, ref) {
+    const [devicePixelRatio, setDevicePixelRatio] = useState(1);
+
+    useEffect(() => {
+      setDevicePixelRatio(window.devicePixelRatio || 1);
+    }, []);
+
     const {
       unityProvider,
       sendMessage,
@@ -38,52 +53,55 @@ const UnityARPlayer = forwardRef<UnityARPlayerHandle, UnityARPlayerProps>(
       codeUrl: unityBuildConfig.codeUrl,
       webglContextAttributes: {
         alpha: true,
+        premultipliedAlpha: false,
         preserveDrawingBuffer: true,
       },
     });
 
-    // Notify parent when loaded
     useEffect(() => {
-      if (isLoaded && onLoaded) {
-        onLoaded();
+      if (isLoaded) {
+        onLoaded?.();
       }
     }, [isLoaded, onLoaded]);
 
-    // Send landmarks to Unity's WebBridge.cs
     const sendLandmarks = useCallback(
       (landmarks: MediaPipeLandmark[]) => {
         if (!isLoaded) return;
+
         const json = JSON.stringify({ items: landmarks });
         sendMessage(UNITY_WEBBRIDGE_OBJECT, 'ReceiveLandmarks', json);
       },
       [isLoaded, sendMessage]
     );
 
-    // Switch garment in Unity's EquipmentManager.cs
     const switchGarment = useCallback(
       (itemId: string) => {
         if (!isLoaded) return;
+
         sendMessage('EquipmentManager', 'EquipItemFromWeb', itemId);
       },
       [isLoaded, sendMessage]
     );
 
-    // Hide all garments
     const hideAllGarments = useCallback(() => {
       if (!isLoaded) return;
+
       sendMessage('EquipmentManager', 'ClearAll');
     }, [isLoaded, sendMessage]);
 
-    // Expose handle to parent
     useImperativeHandle(
       ref,
-      () => ({ sendLandmarks, switchGarment, hideAllGarments, isLoaded }),
+      () => ({
+        sendLandmarks,
+        switchGarment,
+        hideAllGarments,
+        isLoaded,
+      }),
       [sendLandmarks, switchGarment, hideAllGarments, isLoaded]
     );
 
     return (
-      <div className={`relative w-full h-full ${className || ''}`}>
-        {/* Loading overlay */}
+      <div className={`relative w-full h-full unity-transparent ${className || ''}`}>
         {!isLoaded && (
           <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/70 backdrop-blur-md">
             <div className="space-y-6 text-center">
@@ -93,12 +111,16 @@ const UnityARPlayer = forwardRef<UnityARPlayerHandle, UnityARPlayerProps>(
                   <span className="text-3xl font-bold text-white">U</span>
                 </div>
               </div>
+
               <div className="space-y-2">
-                <p className="text-white font-medium text-sm">Loading Unity AR Engine...</p>
+                <p className="text-white font-medium text-sm">
+                  Loading Unity AR Engine...
+                </p>
                 <p className="text-white/50 text-xs">
                   {Math.round(loadingProgression * 100)}% complete
                 </p>
               </div>
+
               <div className="w-48 h-1.5 bg-white/10 rounded-full overflow-hidden mx-auto">
                 <div
                   className="h-full bg-gradient-to-r from-violet-500 to-blue-500 rounded-full transition-all duration-300 ease-out"
@@ -109,7 +131,6 @@ const UnityARPlayer = forwardRef<UnityARPlayerHandle, UnityARPlayerProps>(
           </div>
         )}
 
-        {/* Unity Canvas */}
         <Unity
           unityProvider={unityProvider}
           style={{
@@ -120,11 +141,21 @@ const UnityARPlayer = forwardRef<UnityARPlayerHandle, UnityARPlayerProps>(
             background: 'transparent',
           }}
           tabIndex={-1}
-          devicePixelRatio={window.devicePixelRatio}
+          devicePixelRatio={devicePixelRatio}
         />
+
+        <style jsx global>{`
+          .unity-transparent canvas {
+            background: transparent !important;
+            background-color: transparent !important;
+          }
+        `}</style>
+
       </div>
     );
   }
 );
+
+UnityARPlayer.displayName = 'UnityARPlayer';
 
 export default UnityARPlayer;

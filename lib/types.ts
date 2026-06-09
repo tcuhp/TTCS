@@ -29,3 +29,17 @@ export interface UnityBuildConfig {
   frameworkUrl: string;
   codeUrl: string;
 }
+
+export type GarmentSlot = 'shirt' | 'pant' | 'outfit';
+
+export interface Garment {
+  id: string;
+  name: string;
+  category: GarmentSlot;
+  slot: GarmentSlot;
+  unityItemId: string;
+  thumbnailUrl: string;
+  description: string;
+  color?: string;
+  isActive: number;
+}

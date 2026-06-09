@@ -1,9 +1,9 @@
 'use client';
 
 import { useRef, useState, useCallback } from 'react';
-import dynamic from 'next/dynamic';
 import MediaPipeBridge from './MediaPipeBridge';
 import GarmentSelector from './GarmentSelector';
+import UnityARPlayer, { UnityARPlayerHandle } from './UnityARPlayer';
 import {
   Camera,
   CameraOff,
@@ -16,25 +16,18 @@ import {
   EyeOff,
 } from 'lucide-react';
 
-// Dynamic import to avoid SSR issues with Unity WebGL
-const UnityARPlayer = dynamic(() => import('./UnityARPlayer'), {
-  ssr: false,
-});
-
 interface MediaPipeLandmark {
   x: number;
   y: number;
   z: number;
   visibility: number;
+  wx: number;
+  wy: number;
+  wz: number;
 }
 
 export default function ARTryOnContainer() {
-  const unityRef = useRef<{
-    sendLandmarks: (lm: MediaPipeLandmark[]) => void;
-    switchGarment: (itemId: string) => void;
-    hideAllGarments: () => void;
-    isLoaded: boolean;
-  } | null>(null);
+  const unityRef = useRef<UnityARPlayerHandle | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const [cameraActive, setCameraActive] = useState(false);
@@ -46,19 +39,17 @@ export default function ARTryOnContainer() {
   const [showUnity, setShowUnity] = useState(true);
   const [selectedGarment, setSelectedGarment] = useState<string | null>(null);
 
-  // FPS tracking
   const frameCountRef = useRef(0);
   const lastFpsTimeRef = useRef(performance.now());
 
-  // Forward landmarks from MediaPipe → Unity
   const handleLandmarks = useCallback((landmarks: MediaPipeLandmark[]) => {
     if (unityRef.current?.isLoaded) {
       unityRef.current.sendLandmarks(landmarks);
     }
 
-    // Track FPS
-    frameCountRef.current++;
+    frameCountRef.current += 1;
     const now = performance.now();
+
     if (now - lastFpsTimeRef.current >= 1000) {
       setFps(frameCountRef.current);
       frameCountRef.current = 0;
@@ -66,10 +57,10 @@ export default function ARTryOnContainer() {
     }
   }, []);
 
-  // Handle garment selection
   const handleGarmentSelect = useCallback((id: string) => {
     setSelectedGarment(id);
     setShowUnity(true);
+
     if (unityRef.current?.isLoaded) {
       unityRef.current.switchGarment(id);
     }
@@ -77,6 +68,7 @@ export default function ARTryOnContainer() {
 
   const toggleFullscreen = useCallback(() => {
     if (!containerRef.current) return;
+
     if (!document.fullscreenElement) {
       containerRef.current.requestFullscreen();
       setIsFullscreen(true);
@@ -88,6 +80,7 @@ export default function ARTryOnContainer() {
 
   const handleUnityLoaded = useCallback(() => {
     setUnityLoaded(true);
+    setUnityError('');
   }, []);
 
   const handleUnityError = useCallback((error: string) => {
@@ -96,13 +89,11 @@ export default function ARTryOnContainer() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Main AR Viewport */}
       <div
         ref={containerRef}
         className="relative w-full overflow-hidden rounded-2xl border-2 border-border bg-black"
         style={{ aspectRatio: '16 / 10', minHeight: 400 }}
       >
-        {/* Camera feed layer */}
         <div className="absolute inset-0" style={{ zIndex: 5 }}>
           <MediaPipeBridge
             onLandmarks={handleLandmarks}
@@ -111,13 +102,13 @@ export default function ARTryOnContainer() {
           />
         </div>
 
-        {/* Unity 3D layer */}
         <div
           className="absolute inset-0 pointer-events-none"
           style={{
             zIndex: cameraActive && !showUnity ? 0 : 10,
             opacity: cameraActive && !showUnity ? 0 : 1,
             transition: 'opacity 0.3s ease',
+            mixBlendMode: 'screen',
           }}
         >
           <UnityARPlayer
@@ -127,7 +118,6 @@ export default function ARTryOnContainer() {
           />
         </div>
 
-        {/* Idle state — no camera */}
         {!cameraActive && !unityError && (
           <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-gradient-to-br from-violet-950/90 to-slate-950/90 backdrop-blur-sm">
             <div className="text-center space-y-6 max-w-md px-6">
@@ -137,18 +127,22 @@ export default function ARTryOnContainer() {
                   <Sparkles className="w-10 h-10 text-violet-400" />
                 </div>
               </div>
+
               <div className="space-y-2">
-                <h3 className="text-xl font-bold text-white">AR Virtual Try-On</h3>
+                <h3 className="text-xl font-bold text-white">
+                  AR Virtual Try-On
+                </h3>
                 <p className="text-sm text-white/50">
                   {unityLoaded
                     ? 'Unity engine ready. Start camera and choose a garment to try on!'
                     : 'Unity engine is loading in the background...'}
                 </p>
               </div>
+
               <button
                 onClick={() => {
                   setCameraActive(true);
-                  setShowUnity(false);
+                  setShowUnity(true);
                 }}
                 className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-violet-600 to-blue-600 text-white font-medium text-sm hover:from-violet-500 hover:to-blue-500 transition-all duration-200 hover:scale-105 active:scale-95 shadow-lg shadow-violet-500/25"
               >
@@ -159,27 +153,46 @@ export default function ARTryOnContainer() {
           </div>
         )}
 
-        {/* Top-left: Status indicators */}
+        {unityError && (
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 text-white p-6">
+            <div className="max-w-md text-center space-y-3">
+              <h3 className="font-bold text-lg">Unity Load Error</h3>
+              <p className="text-sm text-white/70">{unityError}</p>
+            </div>
+          </div>
+        )}
+
         {cameraActive && (
           <div className="absolute top-3 left-3 z-30 flex items-center gap-2">
             <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/10">
               <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-              <span className="text-[10px] font-medium text-white/80 uppercase tracking-wider">Live</span>
+              <span className="text-[10px] font-medium text-white/80 uppercase tracking-wider">
+                Live
+              </span>
             </div>
+
             {showDebug && (
               <div className="px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/10">
-                <span className="text-[10px] font-mono text-green-400">{fps} FPS</span>
+                <span className="text-[10px] font-mono text-green-400">
+                  {fps} FPS
+                </span>
               </div>
             )}
-            <div className={`px-2.5 py-1 rounded-full backdrop-blur-md border border-white/10 ${
-              unityLoaded ? 'bg-green-500/20' : 'bg-yellow-500/20'
-            }`}>
-              <span className={`text-[10px] font-medium ${
-                unityLoaded ? 'text-green-400' : 'text-yellow-400'
-              }`}>
+
+            <div
+              className={`px-2.5 py-1 rounded-full backdrop-blur-md border border-white/10 ${
+                unityLoaded ? 'bg-green-500/20' : 'bg-yellow-500/20'
+              }`}
+            >
+              <span
+                className={`text-[10px] font-medium ${
+                  unityLoaded ? 'text-green-400' : 'text-yellow-400'
+                }`}
+              >
                 Unity {unityLoaded ? '●' : '○'}
               </span>
             </div>
+
             {selectedGarment !== null && (
               <div className="px-2.5 py-1 rounded-full bg-violet-500/20 backdrop-blur-md border border-violet-500/30">
                 <span className="text-[10px] font-medium text-violet-300">
@@ -190,7 +203,6 @@ export default function ARTryOnContainer() {
           </div>
         )}
 
-        {/* Top-right: Controls */}
         {cameraActive && (
           <div className="absolute top-3 right-3 z-30 flex items-center gap-1.5">
             <ControlButton
@@ -199,17 +211,20 @@ export default function ARTryOnContainer() {
               active={showUnity}
               onClick={() => setShowUnity(!showUnity)}
             />
+
             <ControlButton
               icon={showDebug ? BugOff : Bug}
               label={showDebug ? 'Hide Skeleton' : 'Show Skeleton'}
               active={showDebug}
               onClick={() => setShowDebug(!showDebug)}
             />
+
             <ControlButton
               icon={isFullscreen ? Minimize2 : Maximize2}
               label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
               onClick={toggleFullscreen}
             />
+
             <ControlButton
               icon={CameraOff}
               label="Stop Camera"
@@ -217,13 +232,14 @@ export default function ARTryOnContainer() {
                 setCameraActive(false);
                 setShowUnity(true);
                 setFps(0);
+                unityRef.current?.hideAllGarments();
+                setSelectedGarment(null);
               }}
               variant="danger"
             />
           </div>
         )}
 
-        {/* Bottom: Garment selector (inside viewport when camera active) */}
         {cameraActive && unityLoaded && (
           <div className="absolute bottom-0 left-0 right-0 z-30 p-3 bg-gradient-to-t from-black/80 via-black/40 to-transparent">
             <GarmentSelector
@@ -234,7 +250,6 @@ export default function ARTryOnContainer() {
         )}
       </div>
 
-      {/* Info Cards below viewport */}
       <div className="grid sm:grid-cols-3 gap-4">
         <InfoCard
           icon="🎯"
@@ -244,7 +259,7 @@ export default function ARTryOnContainer() {
         <InfoCard
           icon="👕"
           title="Virtual Try-On"
-          description="Choose from 5 outfits and see them on yourself in real-time AR."
+          description="Choose outfits, shirts, and pants in real-time AR."
         />
         <InfoCard
           icon="🔒"
@@ -255,10 +270,6 @@ export default function ARTryOnContainer() {
     </div>
   );
 }
-
-/* ────────────────────────────────────────── */
-/*  Sub-components                            */
-/* ────────────────────────────────────────── */
 
 function ControlButton({
   icon: Icon,
@@ -305,7 +316,9 @@ function InfoCard({
         <span className="text-lg">{icon}</span>
         <h4 className="font-semibold text-sm">{title}</h4>
       </div>
-      <p className="text-xs text-muted-foreground leading-relaxed">{description}</p>
+      <p className="text-xs text-muted-foreground leading-relaxed">
+        {description}
+      </p>
     </div>
   );
 }

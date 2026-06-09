@@ -13,14 +13,14 @@ interface MediaPipeLandmark {
   y: number;
   z: number;
   visibility: number;
+  wx: number;
+  wy: number;
+  wz: number;
 }
 
 interface MediaPipeBridgeProps {
-  /** Called each frame with 33 landmarks normalized (0–1). */
   onLandmarks: (landmarks: MediaPipeLandmark[]) => void;
-  /** Whether the camera stream is active. */
   isActive: boolean;
-  /** Whether to show debug overlay of skeleton on the canvas. */
   showDebug?: boolean;
 }
 
@@ -31,17 +31,24 @@ export default function MediaPipeBridge({
 }: MediaPipeBridgeProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  // Canvas ẩn dùng để mirror frame trước khi đưa vào MediaPipe.
+  // Mục tiêu: Web detect giống Unity Editor hơn, vì Unity Editor flip texture trước khi detect.
+  const mirroredInputCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
   const landmarkerRef = useRef<PoseLandmarker | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number>(0);
+
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Initialize MediaPipe PoseLandmarker
   const initLandmarker = useCallback(async () => {
     try {
       setStatus('loading');
+
       const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_CDN);
+
       const landmarker = await PoseLandmarker.createFromOptions(vision, {
         baseOptions: {
           modelAssetPath:
@@ -51,47 +58,63 @@ export default function MediaPipeBridge({
         runningMode: 'VIDEO',
         numPoses: 1,
       });
+
       landmarkerRef.current = landmarker;
       setStatus('ready');
     } catch (err) {
-      console.error('MediaPipe init failed:', err);
+      console.error('[MediaPipe] Init failed:', err);
       setErrorMsg(err instanceof Error ? err.message : 'MediaPipe init failed');
       setStatus('error');
     }
   }, []);
 
-  // Start camera with progressive constraint fallback
   const startCamera = useCallback(async () => {
-    // Try progressively looser constraints
     const constraintOptions: MediaStreamConstraints[] = [
-      { video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+      {
+        video: {
+          facingMode: 'user',
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: false,
+      },
       { video: { facingMode: 'user' }, audio: false },
       { video: true, audio: false },
     ];
 
     for (let i = 0; i < constraintOptions.length; i++) {
       const constraints = constraintOptions[i];
-      // Each constraint level gets up to 2 retries (for transient locks)
+
       for (let attempt = 1; attempt <= 2; attempt++) {
         try {
           console.log(`[Camera] Trying constraints #${i + 1}, attempt ${attempt}...`);
+
           const stream = await navigator.mediaDevices.getUserMedia(constraints);
           streamRef.current = stream;
+
           if (videoRef.current) {
             videoRef.current.srcObject = stream;
             await videoRef.current.play();
           }
+
           const track = stream.getVideoTracks()[0];
           const settings = track?.getSettings();
-          console.log(`[Camera] ✅ Started: ${settings?.width}x${settings?.height} (${track?.label})`);
+
+          console.log(
+            `[Camera] Started: ${settings?.width}x${settings?.height} (${track?.label})`
+          );
+
           setErrorMsg('');
-          return; // success
+          return;
         } catch (err: unknown) {
           console.error(`[Camera] Constraint #${i + 1}, attempt ${attempt} failed:`, err);
+
           const errorName = err instanceof Error ? err.name : '';
 
           if (errorName === 'NotAllowedError') {
-            setErrorMsg('Camera permission denied. Please allow camera access in your browser settings.');
+            setErrorMsg(
+              'Camera permission denied. Please allow camera access in your browser settings.'
+            );
             setStatus('error');
             return;
           }
@@ -102,87 +125,187 @@ export default function MediaPipeBridge({
             return;
           }
 
-          // Wait before retry — camera may be releasing from another app
           if (attempt < 2) {
-            await new Promise(r => setTimeout(r, 2000));
+            await new Promise((resolve) => setTimeout(resolve, 2000));
           }
         }
       }
     }
 
-    // All attempts exhausted
     setErrorMsg(
-      'Could not access camera after multiple attempts. ' +
-      'Please close other apps using the camera (Unity Editor, Zoom, etc.), check your browser permissions, and try again.'
+      'Could not access camera after multiple attempts. Please close other apps using the camera and try again.'
     );
     setStatus('error');
   }, []);
 
-  // Stop camera
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
+
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+
     cancelAnimationFrame(rafRef.current);
   }, []);
 
-  // Detection loop
+  const getMirroredInputCanvas = useCallback(() => {
+    const video = videoRef.current;
+
+    if (!video || video.videoWidth === 0 || video.videoHeight === 0) {
+      return null;
+    }
+
+    if (!mirroredInputCanvasRef.current) {
+      mirroredInputCanvasRef.current = document.createElement('canvas');
+    }
+
+    const canvas = mirroredInputCanvasRef.current;
+    const ctx = canvas.getContext('2d');
+
+    if (!ctx) return null;
+
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+
+    ctx.save();
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Quan trọng:
+    // Mirror frame trước khi MediaPipe detect, giống cách Unity Editor flipHorizontally.
+    ctx.translate(canvas.width, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    ctx.restore();
+
+    return canvas;
+  }, []);
+
+  const convertToCoverDisplayPoint = useCallback((x: number, y: number) => {
+    const video = videoRef.current;
+    const parent = video?.parentElement;
+
+    const cw = parent?.clientWidth || window.innerWidth;
+    const ch = parent?.clientHeight || window.innerHeight;
+
+    const vw = video?.videoWidth || 1280;
+    const vh = video?.videoHeight || 720;
+
+    const containerAspect = cw / ch;
+    const videoAspect = vw / vh;
+
+    let displayX = x;
+    let displayY = y;
+
+    if (videoAspect > containerAspect) {
+      const renderedW = ch * videoAspect;
+      const cropX = (renderedW - cw) * 0.5;
+      displayX = (x * renderedW - cropX) / cw;
+    } else {
+      const renderedH = cw / videoAspect;
+      const cropY = (renderedH - ch) * 0.5;
+      displayY = (y * renderedH - cropY) / ch;
+    }
+
+    return { x: displayX, y: displayY };
+  }, []);
+
+  const drawDebugSkeleton = useCallback(
+    (rawLandmarks: any[]) => {
+      if (!showDebug || !canvasRef.current || !videoRef.current) return;
+
+      const video = videoRef.current;
+      const canvas = canvasRef.current;
+      const ctx = canvas.getContext('2d');
+
+      if (!ctx) return;
+
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const drawingUtils = new DrawingUtils(ctx);
+
+      drawingUtils.drawLandmarks(rawLandmarks, {
+        radius: 3,
+        color: '#00FF00',
+        fillColor: '#00FF0080',
+      });
+
+      drawingUtils.drawConnectors(
+        rawLandmarks,
+        PoseLandmarker.POSE_CONNECTIONS,
+        { color: '#00FFFF', lineWidth: 2 }
+      );
+    },
+    [showDebug]
+  );
+
   const detectLoop = useCallback(() => {
     const video = videoRef.current;
     const landmarker = landmarkerRef.current;
+
     if (!video || !landmarker || video.readyState < 2) {
       rafRef.current = requestAnimationFrame(detectLoop);
       return;
     }
 
-    const result = landmarker.detectForVideo(video, performance.now());
+    const mirroredInput = getMirroredInputCanvas();
+
+    if (!mirroredInput) {
+      rafRef.current = requestAnimationFrame(detectLoop);
+      return;
+    }
+
+    const result = landmarker.detectForVideo(mirroredInput, performance.now());
 
     if (result.landmarks && result.landmarks.length > 0) {
       const rawLandmarks = result.landmarks[0];
-      const mapped: MediaPipeLandmark[] = rawLandmarks.map((lm) => ({
-        x: lm.x,
-        y: lm.y,
-        z: lm.z,
-        visibility: lm.visibility ?? 1,
-      }));
+      const rawWorldLandmarks = result.worldLandmarks?.[0];
+
+      const mapped: MediaPipeLandmark[] = rawLandmarks.map((lm, index) => {
+        const world = rawWorldLandmarks?.[index];
+        const display = convertToCoverDisplayPoint(lm.x, lm.y);
+
+        return {
+          // Không đảo 1 - x nữa.
+          // Vì MediaPipe đã detect từ frame đã mirror.
+          x: display.x,
+          y: display.y,
+          z: lm.z,
+          visibility: lm.visibility ?? 1,
+
+          wx: world?.x ?? 0,
+          wy: world?.y ?? 0,
+
+          // Giữ giống hướng index.html/WebBridge cũ của bạn:
+          // Web gửi -world.z, WebBridge nhân thẳng lm.wz.
+          wz: world?.z ?? 0,
+        };
+      });
 
       if (mapped.length === LANDMARK_COUNT) {
         onLandmarks(mapped);
       }
 
-      // Debug overlay
-      if (showDebug && canvasRef.current) {
-        const canvas = canvasRef.current;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          canvas.width = video.videoWidth;
-          canvas.height = video.videoHeight;
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-          const drawingUtils = new DrawingUtils(ctx);
-          drawingUtils.drawLandmarks(rawLandmarks, {
-            radius: 3,
-            color: '#00FF00',
-            fillColor: '#00FF0080',
-          });
-          drawingUtils.drawConnectors(
-            rawLandmarks,
-            PoseLandmarker.POSE_CONNECTIONS,
-            { color: '#00FFFF', lineWidth: 2 }
-          );
-        }
-      }
+      drawDebugSkeleton(rawLandmarks);
     }
 
     rafRef.current = requestAnimationFrame(detectLoop);
-  }, [onLandmarks, showDebug]);
+  }, [
+    convertToCoverDisplayPoint,
+    drawDebugSkeleton,
+    getMirroredInputCanvas,
+    onLandmarks,
+  ]);
 
-  // Lifecycle
   useEffect(() => {
     initLandmarker();
+
     return () => {
       landmarkerRef.current?.close();
     };
@@ -196,6 +319,7 @@ export default function MediaPipeBridge({
     } else {
       stopCamera();
     }
+
     return () => {
       stopCamera();
     };
@@ -203,7 +327,6 @@ export default function MediaPipeBridge({
 
   return (
     <>
-      {/* Hidden video element for camera feed */}
       <video
         ref={videoRef}
         className="absolute inset-0 w-full h-full object-cover -scale-x-100"
@@ -211,15 +334,15 @@ export default function MediaPipeBridge({
         muted
         style={{ display: isActive ? 'block' : 'none' }}
       />
-      {/* Debug skeleton overlay */}
+
       {showDebug && (
         <canvas
           ref={canvasRef}
-          className="absolute inset-0 w-full h-full object-cover -scale-x-100 pointer-events-none"
+          className="absolute inset-0 w-full h-full object-cover pointer-events-none"
           style={{ zIndex: 10 }}
         />
       )}
-      {/* Status indicators */}
+
       {status === 'loading' && (
         <div className="absolute inset-0 flex items-center justify-center z-20 bg-black/60 backdrop-blur-sm">
           <div className="text-center text-white space-y-4">
@@ -229,6 +352,7 @@ export default function MediaPipeBridge({
           </div>
         </div>
       )}
+
       {status === 'error' && (
         <div className="absolute inset-0 flex items-center justify-center z-20 bg-black/60 backdrop-blur-sm">
           <div className="text-center text-white space-y-3 max-w-xs">
